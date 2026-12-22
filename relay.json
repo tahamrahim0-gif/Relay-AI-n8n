@@ -1,0 +1,184 @@
+{
+  "name": "Relay AI | Telegram assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5720477a-6879-4f9e-ae21-d770fedbe580",
+      "name": "Telegram Trigger"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text }}",
+        "options": {
+          "systemMessage": "You are Relay, a helpful Telegram assistant. Reply in the language of the user. Use concise plain text, without HTML or Markdown. Ask a short clarifying question when needed."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        480,
+        0
+      ],
+      "id": "9a9abbba-f114-47aa-b6f3-2a988603306e",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        230
+      ],
+      "id": "0e46bf61-5309-474d-a0f4-0c13811f4e01",
+      "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.session }}",
+        "contextWindowLength": 6
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        680,
+        230
+      ],
+      "id": "e74371fe-3692-4a7d-a1f3-5c247c9185d5",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1090,
+        0
+      ],
+      "id": "fdedbb93-5570-4e8b-8648-1801a1547e6e",
+      "name": "Send a text message"
+    },
+    {
+      "name": "Prepare text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const message = $input.first().json.message\nconst text = message?.text?.trim()\nif (!text || message.from?.is_bot || !message.chat?.id || !message.from?.id) return []\nreturn [{json: {\n  text,\n  chatId: String(message.chat.id),\n  session: [message.chat.id, message.message_thread_id ?? 0, message.from.id].join(':')\n}}]\n"
+      },
+      "id": "593a2476-abd4-462e-ab36-ec6d86eadd83",
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "name": "Prepare reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const {chatId} = $('Prepare text').first().json\nconst output = String($input.first().json.output ?? '').trim() || 'I could not generate a reply. Please try again.'\nconst parts = []\nlet text = ''\nfor (const char of output) {\n  const safe = ({'&':'&amp;', '<':'&lt;', '>':'&gt;'})[char] ?? char\n  if (text.length + safe.length > 3900) {\n    if (text.trim()) parts.push({json:{chatId, text}})\n    text = ''\n  }\n  text += safe\n}\nif (text.trim()) parts.push({json:{chatId, text}})\nreturn parts\n"
+      },
+      "id": "17da27f7-de01-42e4-b333-004737bbf3be",
+      "position": [
+        865,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Prepare reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare text": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare reply": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

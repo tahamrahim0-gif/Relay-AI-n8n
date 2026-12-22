@@ -1,0 +1,4 @@
+demo.html
+.env*
+.n8n/
+node_modules/
